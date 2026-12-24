@@ -1,0 +1,7 @@
+Station FAQ
+
+Who approves overtime for night shift operators? The station manager, Rita Shrestha, approves all overtime requests. Requests must be filed before the end of the previous shift.
+
+What are the shift hours? Day shift runs from 06:00 to 14:00, evening shift from 14:00 to 22:00, and night shift from 22:00 to 06:00. Handover takes 15 minutes and is logged in the station book.
+
+Who do I call during a power cut? Call the duty electrician on the internal line. The diesel backup generator starts automatically within 40 seconds.

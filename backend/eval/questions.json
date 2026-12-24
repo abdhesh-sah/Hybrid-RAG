@@ -1,0 +1,22 @@
+[
+  {"id": 1,  "type": "exact",        "question": "What does alarm E-4012 mean?",                              "expected_file": "helio_pump_guide.pdf", "expected_page": 2},
+  {"id": 2,  "type": "exact",        "question": "Which lockout-tagout procedure is mandatory before motor maintenance?", "expected_file": "helio_pump_guide.pdf", "expected_page": 1},
+  {"id": 3,  "type": "exact",        "question": "What grease grade is used for the bearings?",               "expected_file": "helio_pump_guide.pdf", "expected_page": 3},
+  {"id": 4,  "type": "exact",        "question": "Where is Cabinet C4 and what is stored in it?",             "expected_file": "helio_pump_guide.pdf", "expected_page": 3},
+  {"id": 5,  "type": "exact",        "question": "Who approves overtime for night shift operators?",          "expected_file": "station_faq.txt",      "expected_page": 1},
+  {"id": 6,  "type": "conceptual",   "question": "What should an operator do if a motor is running too hot?", "expected_file": "helio_pump_guide.pdf", "expected_page": 2},
+  {"id": 7,  "type": "conceptual",   "question": "How often do the standby and running pumps swap roles?",    "expected_file": "helio_pump_guide.pdf", "expected_page": 1},
+  {"id": 8,  "type": "conceptual",   "question": "What happens if the two flow meters give different readings?", "expected_file": "helio_pump_guide.pdf", "expected_page": 2},
+  {"id": 9,  "type": "conceptual",   "question": "When is the plant taken offline for yearly servicing?",     "expected_file": "helio_pump_guide.pdf", "expected_page": 3},
+  {"id": 10, "type": "conceptual",   "question": "How do I know the pump room is safe to enter?",             "expected_file": "helio_pump_guide.pdf", "expected_page": 1},
+  {"id": 11, "type": "out_of_scope", "question": "What is the capital city of Australia?"},
+  {"id": 12, "type": "out_of_scope", "question": "How much did the PS-9 project cost to build?"},
+  {"id": 13, "type": "out_of_scope", "question": "What is the warranty period on the pumps?"},
+  {"id": 14, "type": "out_of_scope", "question": "Who is the CEO of the water utility?"},
+  {"id": 15, "type": "out_of_scope", "question": "How do I set up SCADA remote access?"},
+  {"id": 16, "type": "out_of_scope", "question": "What warranty period applies to the Helio pump bearings?"},
+  {"id": 17, "type": "out_of_scope", "question": "What was the construction budget for the PS-9 pump station?"},
+  {"id": 18, "type": "out_of_scope", "question": "Who is the chief executive of the utility that operates the Helio station?"},
+  {"id": 19, "type": "out_of_scope", "question": "What SCADA network address controls pump P1 remotely?"},
+  {"id": 20, "type": "out_of_scope", "question": "What is the maximum pump flow rate in cubic metres per hour?"}
+]

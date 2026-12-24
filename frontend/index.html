@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hybrid RAG</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --mist: #EDF0F3;
+    --side: #E1E6EB;
+    --paper: #FAFBFC;
+    --ink: #18242F;
+    --muted: #566676;
+    --line: #C9D2DB;
+    --accent: #2A3FD0;
+    --accent-soft: #E4E8FB;
+    --mark: #FFE98A;
+    --warn: #8A3B12;
+    --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--mist); color: var(--ink);
+    font: 15px/1.5 var(--sans);
+    display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100vh;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  aside { background: var(--side); border-right: 1px solid var(--line); padding: 24px 20px; }
+  aside h1 { font: 600 17px/1.2 var(--sans); margin: 0 0 4px; }
+  aside .sub { color: var(--muted); font-size: 13px; margin: 0 0 24px; }
+  aside h2 { font: 600 13px/1.2 var(--sans); margin: 28px 0 10px; color: var(--muted); }
+
+  .drop {
+    display: block; border: 1.5px dashed var(--muted); border-radius: 4px; padding: 18px 14px;
+    text-align: center; cursor: pointer; background: var(--paper); font-size: 14px;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop small { display: block; color: var(--muted); margin-top: 4px; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  ul.docs { list-style: none; margin: 0; padding: 0; }
+  ul.docs li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  ul.docs .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+  ul.docs .meta { color: var(--muted); font-size: 12px; }
+  ul.docs button { border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; padding: 2px 4px; }
+  ul.docs button:hover { color: var(--warn); }
+  .empty { color: var(--muted); font-size: 14px; margin: 0; }
+
+  .notice { font-size: 13px; padding: 8px 10px; border-radius: 4px; margin-top: 12px; background: var(--paper); border: 1px solid var(--line); }
+  .notice.bad { border-color: var(--warn); color: var(--warn); }
+
+  main { padding: 40px clamp(20px, 5vw, 64px) 80px; max-width: 920px; }
+  .ask { display: flex; gap: 12px; align-items: flex-end; border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
+  .ask textarea {
+    flex: 1; resize: none; border: 0; background: transparent; color: var(--ink);
+    font: 400 28px/1.3 var(--serif); padding: 0; min-height: 40px; outline: none;
+  }
+  .ask textarea::placeholder { color: #8796A5; }
+  .ask button {
+    border: 0; background: var(--accent); color: #fff; font: 500 15px var(--sans);
+    padding: 10px 18px; border-radius: 4px; cursor: pointer; white-space: nowrap;
+  }
+  .ask button:disabled { background: var(--muted); cursor: progress; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+
+  #result { margin-top: 32px; }
+  .answer { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 4px; padding: 20px 24px; }
+  .answer.none { border-left-color: var(--muted); }
+  .answer.err { border-left-color: var(--warn); }
+  .answer .text { font: 400 19px/1.6 var(--serif); white-space: pre-wrap; max-width: 68ch; margin: 0; }
+  .answer .status { color: var(--muted); font-size: 13px; margin: 14px 0 0; }
+  .cite {
+    font: 500 12px var(--sans); color: var(--accent); background: var(--accent-soft); border: 0;
+    border-radius: 3px; padding: 1px 6px; cursor: pointer; vertical-align: 2px; margin: 0 1px;
+  }
+  .cite:hover { background: #D3DAF8; }
+
+  .evidence h2 { font: 600 17px var(--sans); margin: 36px 0 4px; }
+  .evidence .lead { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+  .chunk { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; margin-bottom: 12px; }
+  .chunk.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
+  .chunk header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .chunk .src { font-weight: 600; margin-right: auto; overflow-wrap: anywhere; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 3px; background: var(--mist); color: var(--muted); }
+  .chip.on { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .chunk p { margin: 0; padding: 12px 14px 14px; font-size: 14px; line-height: 1.6; max-width: 80ch; }
+  mark { background: var(--mark); color: inherit; padding: 0 1px; }
+
+  .spinner { color: var(--muted); }
+
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    .ask { flex-direction: column; align-items: stretch; }
+    .ask textarea { font-size: 22px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .chunk.flash { animation: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Hybrid RAG</h1>
+  <p class="sub">Keyword and meaning search over your own files.</p>
+
+  <label class="drop" id="drop">
+    Drop files here or click to choose
+    <small>PDF, TXT or MD, up to 20 MB</small>
+    <input type="file" id="file" multiple accept=".pdf,.txt,.md">
+  </label>
+  <div id="upload-note"></div>
+
+  <h2>Indexed documents</h2>
+  <ul class="docs" id="docs"></ul>
+  <div id="mode-note"></div>
+</aside>
+
+<main>
+  <div class="ask">
+    <textarea id="q" rows="1" placeholder="Ask your documents" aria-label="Question"></textarea>
+    <button id="go" type="button">Ask</button>
+  </div>
+  <p class="hint">Press Enter to ask, Shift+Enter for a new line.</p>
+
+  <section id="result" aria-live="polite"></section>
+</main>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const STOP = new Set("a an and are as at be by can do does for from how i if in is it its of on or so that the their there this to was we what when where which who why will with you your should would could about into than then them they these those not no".split(" "));
+
+  async function api(path, opts) {
+    let res;
+    try { res = await fetch(path, opts); }
+    catch (e) { throw new Error("Cannot reach the server. Is it running?"); }
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* non-JSON body */ }
+    if (!res.ok) {
+      const d = data && data.detail;
+      throw new Error(typeof d === "string" ? d : `Request failed (${res.status}).`);
+    }
+    return data;
+  }
+
+  function el(tag, props = {}, ...kids) {
+    const n = document.createElement(tag);
+    Object.entries(props).forEach(([k, v]) => {
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v);
+    });
+    kids.flat().forEach((k) => n.append(k));
+    return n;
+  }
+
+  // ---------- documents ----------
+  async function loadDocs() {
+    const list = $("#docs");
+    list.replaceChildren();
+    try {
+      const { documents, dense_enabled } = await api("/documents");
+      if (!documents.length) {
+        list.append(el("li", {}, el("p", { class: "empty", text: "Nothing indexed yet. Upload a file to start." })));
+      }
+      documents.forEach((d) => {
+        list.append(el("li", {},
+          el("span", { class: "name", text: d.filename }),
+          el("span", { class: "meta", text: `${d.pages} p, ${d.chunks} chunks` }),
+          el("button", { type: "button", "aria-label": `Remove ${d.filename}`, text: "Remove", onclick: () => removeDoc(d.filename) })
+        ));
+      });
+      $("#mode-note").replaceChildren(
+        dense_enabled ? "" :
+        el("div", { class: "notice bad", text: "Meaning search is off (embedding model not loaded). Results use keywords only." })
+      );
+    } catch (e) {
+      list.append(el("li", {}, el("p", { class: "empty", text: e.message })));
+    }
+  }
+
+  async function removeDoc(name) {
+    try { await api(`/documents/${encodeURIComponent(name)}`, { method: "DELETE" }); }
+    catch (e) { showUploadNote(e.message, true); }
+    loadDocs();
+  }
+
+  function showUploadNote(msg, bad) {
+    $("#upload-note").replaceChildren(el("div", { class: "notice" + (bad ? " bad" : ""), text: msg }));
+  }
+
+  async function upload(files) {
+    if (!files.length) return;
+    const fd = new FormData();
+    [...files].forEach((f) => fd.append("files", f));
+    showUploadNote("Indexing...", false);
+    try {
+      const r = await api("/ingest", { method: "POST", body: fd });
+      const parts = r.indexed.map((i) => `${i.filename}: ${i.chunks} chunks`);
+      r.errors.forEach((e) => parts.push(`${e.filename}: ${e.error}`));
+      showUploadNote(parts.join("\n") || "Nothing was indexed.", r.errors.length > 0 && !r.indexed.length);
+      $("#upload-note").firstChild.style.whiteSpace = "pre-line";
+    } catch (e) { showUploadNote(e.message, true); }
+    $("#file").value = "";
+    loadDocs();
+  }
+
+  $("#file").addEventListener("change", (e) => upload(e.target.files));
+  const drop = $("#drop");
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => upload(e.dataTransfer.files));
+
+  // ---------- asking ----------
+  const q = $("#q");
+  const grow = () => { q.style.height = "auto"; q.style.height = q.scrollHeight + "px"; };
+  q.addEventListener("input", grow);
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); }
+  });
+  $("#go").addEventListener("click", ask);
+
+  function termsOf(question) {
+    return [...new Set(question.toLowerCase().match(/[a-z0-9]+(?:[-_.][a-z0-9]+)*/g) || [])]
+      .filter((t) => t.length > 1 && !STOP.has(t));
+  }
+
+  function highlight(text, terms) {
+    if (!terms.length) return [text];
+    const re = new RegExp("(" + terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi");
+    return text.split(re).map((part, i) => (i % 2 ? el("mark", { text: part }) : part));
+  }
+
+  function renderAnswer(text) {
+    const nodes = [];
+    text.split(/(\[[^\[\]]+?,\s*p\.\s*\d+\])/).forEach((part) => {
+      const m = part.match(/^\[([^\[\]]+?),\s*p\.\s*(\d+)\]$/);
+      if (m) {
+        nodes.push(el("button", {
+          type: "button", class: "cite", text: `${m[1].trim()}, p. ${m[2]}`,
+          title: "Jump to the source passage",
+          onclick: () => jumpTo(m[1].trim(), m[2])
+        }));
+      } else nodes.push(part);
+    });
+    return nodes;
+  }
+
+  function jumpTo(file, page) {
+    const target = [...document.querySelectorAll(".chunk")].find((c) => c.dataset.file === file && c.dataset.page === String(page));
+    if (!target) return;
+    target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    target.classList.remove("flash"); void target.offsetWidth; target.classList.add("flash");
+  }
+
+  function renderChunks(chunks, terms, denseOn) {
+    return chunks.map((c, i) => el("article", { class: "chunk", "data-file": c.filename, "data-page": c.page },
+      el("header", {},
+        el("span", { class: "src", text: `${c.filename}, page ${c.page}` }),
+        el("span", { class: "chip" + (c.bm25_rank ? " on" : ""), text: c.bm25_rank ? `keyword rank ${c.bm25_rank}` : "no keyword match" }),
+        denseOn ? el("span", { class: "chip" + (c.dense_rank ? " on" : ""), text: c.dense_rank ? `meaning rank ${c.dense_rank}` : "not in meaning top 20" }) : "",
+        el("span", { class: "chip", text: `fused ${c.rrf_score.toFixed(4)}` })
+      ),
+      el("p", {}, highlight(c.text, terms))
+    ));
+  }
+
+  async function ask() {
+    const question = q.value.trim();
+    if (question.length < 2) return;
+    const btn = $("#go");
+    btn.disabled = true; btn.textContent = "Searching...";
+    const out = $("#result");
+    out.replaceChildren(el("p", { class: "spinner", text: "Searching and generating locally... 0s" }));
+    const startedAt = Date.now();
+    const progressTimer = setInterval(() => {
+      const spinner = out.querySelector(".spinner");
+      if (spinner) spinner.textContent = `Searching and generating locally... ${Math.floor((Date.now() - startedAt) / 1000)}s`;
+    }, 1000);
+    try {
+      const r = await api("/query", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question, top_k: 3 })
+      });
+      const cls = r.error ? "answer err" : r.abstained ? "answer none" : "answer";
+      const modeText = r.mode === "extractive" && r.error
+        ? "Local generation failed; showing the best matching passage"
+        : ({ llm: "Written by the model from the passages below", extractive: "Extractive mode: set LLM_BACKEND=ollama in backend/.env to use local generation",
+             gate: "Nothing relevant was found, so the model was not called", error: "The model call failed" }[r.mode] || "");
+      out.replaceChildren(
+        el("div", { class: cls },
+          el("p", { class: "text" }, renderAnswer(r.answer)),
+          el("p", { class: "status", text: `${modeText}. ${(r.timings_ms.total / 1000).toFixed(2)} s total.` })
+        )
+      );
+      if (r.retrieved_chunks.length) {
+        out.append(el("section", { class: "evidence" },
+          el("h2", { text: "Source passages" }),
+          el("p", { class: "lead", text: "Highlighted words are the ones from your question. Ranks show how each search found the passage." }),
+          renderChunks(r.retrieved_chunks, termsOf(question), r.dense_enabled)
+        ));
+      }
+    } catch (e) {
+      out.replaceChildren(el("div", { class: "answer err" }, el("p", { class: "text", text: e.message })));
+    } finally {
+      clearInterval(progressTimer);
+      btn.disabled = false; btn.textContent = "Ask";
+    }
+  }
+
+  loadDocs();
+</script>
+</body>
+</html>

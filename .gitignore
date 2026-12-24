@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Generated index and user uploads
+/backend/data/*
+!/backend/data/.gitkeep
+
+# OS files
+.DS_Store
+Thumbs.db
