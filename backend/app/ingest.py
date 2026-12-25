@@ -11,7 +11,7 @@ DATA_DIR = BASE_DIR / "data"
 UPLOAD_DIR = DATA_DIR / "uploads"
 CHUNKS_PATH = DATA_DIR / "chunks.jsonl"
 
-CHUNK_CHARS = 450   # roughly 110 tokens
+CHUNK_CHARS = 450  # roughly 110 tokens
 OVERLAP_CHARS = 60
 SUPPORTED = {".pdf", ".txt", ".md"}
 _SENTENCE_BOUNDARY_RE = re.compile(r"[.!?](?=\s)")
@@ -33,15 +33,33 @@ def read_pages(path: Path):
             for i in range(doc.page_count):
                 page = doc.load_page(i)
                 raw_text = page.get_text("text")
-                if isinstance(raw_text, str) and (text := raw_text.strip()):
-                    yield i + 1, text
+                if isinstance(raw_text, str):
+                    text = normalize_page_text(raw_text, suffix).strip()
+                    if text:
+                        yield i + 1, text
     elif suffix in {".txt", ".md"}:
         text = path.read_text(encoding="utf-8", errors="ignore").strip()
         if text:
             yield 1, text
+            
+            
+_PIPE_ROW_RE = re.compile(r"\s*\|\s*")
+_TRAILING_SLIDE_NO_RE = re.compile(r"(?:\r?\n)+\s*\d{1,3}\s*$")
 
 
-def chunk_text(text: str, size: int = CHUNK_CHARS, overlap: int = OVERLAP_CHARS):
+def normalize_page_text(text: str, suffix: str) -> str:
+    cleaned = text.strip()
+    if suffix == ".pdf":
+        cleaned = _TRAILING_SLIDE_NO_RE.sub("", cleaned)
+        lines = []
+        for line in cleaned.splitlines():
+            parts = [p.strip() for p in _PIPE_ROW_RE.split(line) if p.strip()]
+            lines.append(" : ".join(parts) if len(parts) > 1 else line.strip())
+        cleaned = "\n".join(line for line in lines if line)
+    return cleaned
+
+
+def chunk_text(text: str, size: int=CHUNK_CHARS, overlap: int=OVERLAP_CHARS):
     text = " ".join(text.split())
     if len(text) <= size:
         return [text] if text else []
@@ -82,6 +100,7 @@ def ingest_file(path: Path):
         for n, chunk in enumerate(chunk_text(page_text)):
             records.append({
                 "chunk_id": f"{path.name}::p{page_no}::{n}",
+                "char_len": len(chunk),
                 "text": chunk,
                 "filename": path.name,
                 "page": page_no,

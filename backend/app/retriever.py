@@ -88,7 +88,7 @@ class HybridRetriever:
             doc_default, query_default = "search_document: ", "search_query: "
         elif "qwen3-embedding" in name:  # instruction on queries only, nothing on documents
             query_default = ("Instruct: Given a question, retrieve passages from the documents "
-                             "that answer it\nQuery:")
+                             "that answer it\nQuery: ")
         self.doc_prefix = os.getenv("EMBED_DOC_PREFIX", doc_default)
         self.query_prefix = os.getenv("EMBED_QUERY_PREFIX", query_default)
         self.min_dense = float(os.getenv("MIN_DENSE_SCORE", "0.25"))
