@@ -228,7 +228,7 @@
   $("#go").addEventListener("click", ask);
 
   function termsOf(question) {
-    return [...new Set(question.toLowerCase().match(/[a-z0-9]+(?:[-_.][a-z0-9]+)*/g) || [])]
+    return [...new Set(question.toLowerCase().match(/[a-z0-9\u0900-\u0963\u0966-\u097f]+(?:[-_.][a-z0-9\u0900-\u0963\u0966-\u097f]+)*/g) || [])]
       .filter((t) => t.length > 1 && !STOP.has(t));
   }
 

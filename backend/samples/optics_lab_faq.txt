@@ -1,0 +1,13 @@
+Optical Fiber Lab FAQ (sample data written for testing, not real college rules)
+
+Who keeps the fusion splicer? The fusion splicer is stored with the lab assistant in Cupboard F2 and is issued against a student ID card.
+
+When is the optics lab open for extra practice? Extra practice is on Tuesdays from 2 pm to 4 pm.
+
+What should I do with broken fiber pieces? Put every offcut in the yellow sharps box. Never brush them off the bench with your hand.
+
+Can I look into a fiber end to check for light? No. Infrared light is invisible and can damage your eye. Use the power meter.
+
+What is Error OPM-LO on the power meter? It means the received power is too low to read. Clean the connector with a lint-free wipe and test again.
+
+When is the lab report due? Reports are due seven days after the experiment.

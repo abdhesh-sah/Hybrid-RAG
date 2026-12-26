@@ -19,3 +19,6 @@ venv/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Third-party lecture slides: keep local
+backend/samples/optical_fiber_lectures.pdf

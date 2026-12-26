@@ -36,9 +36,8 @@ pip install -r requirements.txt
 # Optional: copy .env.example to .env and adjust the local Ollama settings
 cp .env.example .env   # PowerShell: Copy-Item .env.example .env
 
-# Generate the sample PDF (optional CLI check below)
-python samples/gen_pdf.py
-python -m app.ingest samples/helio_pump_guide.pdf samples/station_faq.txt   # optional CLI check
+# Optional CLI check of the samples
+python -m app.ingest samples/optical_fiber_lectures.pdf samples/optics_lab_faq.txt   # optional CLI check
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -59,7 +58,7 @@ Set `LLM_BACKEND=extractive` in `backend/.env` to answer with the best matching 
 | `GET /health` | chunk count, active embedder, whether the dense branch is loaded |
 
 ```bash
-curl -F files=@samples/helio_pump_guide.pdf localhost:8000/ingest
+curl -F files=@samples/optical_fiber_lectures.pdf localhost:8000/ingest
 curl -X POST localhost:8000/query -H 'content-type: application/json' \
      -d '{"question": "What does alarm E-4012 mean?"}'
 ```
@@ -72,9 +71,9 @@ curl -X POST localhost:8000/query -H 'content-type: application/json' \
 - **NumPy instead of FAISS.** A dot product over a normalised matrix is exact and fast up to tens of thousands of chunks. Swap in FAISS only if you outgrow that.
 - **Re-uploading a file replaces its chunks** instead of duplicating them, which would skew BM25.
 - **Scanned PDFs are reported**, not silently indexed as empty.
-- **Out-of-scope gate:** if no query word appears in any chunk and the best cosine score is below `MIN_DENSE_SCORE`, the LLM is not called and the answer is "Not found in the provided documents."
-- **Citations are validated:** only `[file, p. X]` pairs that match a retrieved chunk are returned.
-- **Fallbacks:** if the embedding model cannot load, search falls back to BM25 only and the UI says so. LLM failures (bad key, rate limit, timeout, no network) return a readable message instead of a crash.
+- **Out-of-scope gate:** a question is rejected when no passage contains at least `MIN_KEYWORD_COVERAGE` (0.25) of its words and the best cosine score is below `MIN_DENSE_SCORE`. Both are heuristics.
+- **Citations are matched, not fact-checked:** a `[file, p. X]` pair is returned only if that page was retrieved. This does not prove the passage supports the claim.
+- **Fallbacks:** if the embedding model cannot load or stops responding, search falls back to BM25 only and the UI says so. LLM failures (Ollama down, missing model, timeout) return a readable message instead of a crash.
 
 ## Calibrating the out-of-scope gate
 
@@ -82,21 +81,31 @@ curl -X POST localhost:8000/query -H 'content-type: application/json' \
 
 ## Evaluation
 
-`eval/questions.json` holds 15 queries against the sample files: 5 exact-term, 5 paraphrased, 5 out-of-scope.
+`eval/questions.json` holds 16 queries against the two files in `samples/`: 6 exact-term, 5 paraphrased, 5 out-of-scope. The lecture PDF (by Prof. Ram Krishna Maharjan, IOE) is not committed to Git; place it at `samples/optical_fiber_lectures.pdf`. The lab FAQ is made-up test data.
 
 ```bash
+python eval/compare.py               # BM25 vs dense vs hybrid
 python eval/run_eval.py              # full pipeline
-python eval/run_eval.py --retrieval  # retrieval only, no LLM call
+python eval/run_eval.py --retrieval  # retrieval only
 ```
 
-Paste your own results here after running it with your local Ollama models:
+Measured with BM25 only (no embedding model):
 
-| Group | Passed |
-|-------|--------|
-| exact | _/5 |
-| conceptual | _/5 |
-| out_of_scope | _/5 |
+| Mode | Top-1 | Top-3 | Out-of-scope rejected |
+|------|-------|-------|-----------------------|
+| BM25 | 8/11 | 10/11 | 5/5 |
 
-Mean latency: _ ms
+Dense and hybrid are not measured yet. Run `compare.py` with Ollama up and add the rows.
 
-Fifteen queries on one small document set is a smoke test, not a benchmark. It shows the pipeline works and where keyword-only search fails; it does not prove accuracy on other documents.
+This is a smoke test on a tiny corpus, not a benchmark. `eval/questions_ai_notes.json` holds questions for lecture notes that are not included in the repo.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+## Security and limits
+
+The API has no authentication, so run it on localhost only. It rejects cross-origin browser requests and unknown host names (`ALLOWED_HOSTS`). If Ollama fails during indexing, search stays keyword-only until the next upload, delete or restart. Keyword search handles Latin and Devanagari text but does no stemming.

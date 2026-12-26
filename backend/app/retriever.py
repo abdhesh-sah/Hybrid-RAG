@@ -20,7 +20,9 @@ STOPWORDS = set("""a an and are as at be by can do does for from how i if in is 
 so that the their there this to was we what when where which who why will with you your should
 would could about into than then them they these those not no""".split())
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*")
+# Latin letters, digits and Devanagari (excluding the danda punctuation marks)
+_WORD = r"[a-z0-9\u0900-\u0963\u0966-\u097f]+"
+_TOKEN_RE = re.compile(rf"{_WORD}(?:[-_.]{_WORD})*")
 
 
 def tokenize(text: str):
@@ -92,6 +94,7 @@ class HybridRetriever:
         self.doc_prefix = os.getenv("EMBED_DOC_PREFIX", doc_default)
         self.query_prefix = os.getenv("EMBED_QUERY_PREFIX", query_default)
         self.min_dense = float(os.getenv("MIN_DENSE_SCORE", "0.25"))
+        self.min_coverage = float(os.getenv("MIN_KEYWORD_COVERAGE", "0.25"))
         self.label = f"{self.backend}:{self.model_name}"
         self._lock = threading.RLock()
         self._rebuild_lock = threading.Lock()
@@ -157,7 +160,11 @@ class HybridRetriever:
 
         missing = [i for i, h in enumerate(hashes) if h not in cache]
         if missing:
-            vecs = model.encode([self.doc_prefix + chunks[i]["text"] for i in missing])
+            try:
+                vecs = model.encode([self.doc_prefix + chunks[i]["text"] for i in missing])
+            except Exception as e:
+                self._dense_failed(e)
+                return None
             for i, v in zip(missing, vecs):
                 cache[hashes[i]] = v
 
@@ -170,6 +177,10 @@ class HybridRetriever:
         meta_tmp.write_text(json.dumps({"model": self.label, "hashes": hashes}), encoding="utf-8")
         meta_tmp.replace(meta_path)
         return mat
+
+    def _dense_failed(self, e: Exception):
+        self.dense_error = f"{type(e).__name__}: {e}"
+        log.warning("Embedding failed, using BM25 only: %s", self.dense_error)
 
     def rebuild(self):
         with self._rebuild_lock:
@@ -189,14 +200,14 @@ class HybridRetriever:
                 self.doc_token_sets = doc_token_sets
                 self.bm25 = bm25
                 self.emb = emb
-                return {"chunks": len(chunks), "dense": emb is not None}
+                return {"chunks": len(chunks), "dense": self.dense_enabled}
 
     @property
     def dense_enabled(self):
-        return self.emb is not None
+        return self.emb is not None and self.dense_error is None
 
     # ---------- search ----------
-    def search(self, query: str, top_k: int = 5):
+    def search(self, query: str, top_k: int = 5, mode: str = "hybrid"):
         with self._lock:
             chunks, bm25, emb = self.chunks, self.bm25, self.emb
             token_sets = self.doc_token_sets
@@ -206,27 +217,37 @@ class HybridRetriever:
 
         # BM25 branch: only documents sharing at least one query term are candidates
         q_tokens = tokenize(query)
-        bm25_rank = {}
-        if bm25 is not None and q_tokens:
+        bm25_rank, coverage = {}, 0.0
+        if mode != "dense" and bm25 is not None and q_tokens:
             scores = bm25.get_scores(q_tokens)
             qset = set(q_tokens)
             matched = [i for i in range(len(chunks)) if token_sets[i] & qset]
             matched.sort(key=lambda i: scores[i], reverse=True)
             for r, i in enumerate(matched[:CANDIDATES], start=1):
                 bm25_rank[i] = r
+            # share of the question's words found in the best single passage
+            coverage = max((len(token_sets[i] & qset) / len(qset) for i in matched), default=0.0)
 
         # Dense branch: cosine similarity (vectors are normalised, so a dot product)
         dense_rank, dense_score = {}, {}
-        if emb is not None and embedder is not None:
-            q = embedder.encode([self.query_prefix + query])[0]
-            sims = emb @ q
-            order = np.argsort(-sims)[:CANDIDATES]
-            for r, i in enumerate(order, start=1):
-                dense_rank[int(i)] = r
-                dense_score[int(i)] = float(sims[i])
-            # Out-of-scope gate: nothing matched by keyword and nothing close in meaning
-            if not bm25_rank and float(sims[order[0]]) < self.min_dense:
-                return []
+        best_dense = None
+        if mode != "bm25" and emb is not None and embedder is not None:
+            try:
+                q = embedder.encode([self.query_prefix + query])[0]
+                sims = emb @ q
+            except Exception as e:  # e.g. Ollama stopped after startup
+                self._dense_failed(e)
+            else:
+                self.dense_error = None
+                order = np.argsort(-sims)[:CANDIDATES]
+                for r, i in enumerate(order, start=1):
+                    dense_rank[int(i)] = r
+                    dense_score[int(i)] = float(sims[i])
+                best_dense = float(sims[order[0]])
+
+        # Out-of-scope gate: weak keyword overlap AND nothing close in meaning
+        if coverage < self.min_coverage and (best_dense is None or best_dense < self.min_dense):
+            return []
 
         if not bm25_rank and not dense_rank:
             return []

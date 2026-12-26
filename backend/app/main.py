@@ -1,17 +1,21 @@
 """FastAPI app: /ingest, /query, document management, and the static frontend."""
 import logging
+import os
+import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List
+from typing import List, Literal
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-from fastapi import FastAPI, File, HTTPException, UploadFile  # noqa: E402
-from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile  # noqa: E402
+from fastapi.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel, Field, field_validator  # noqa: E402
 
@@ -37,13 +41,25 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Hybrid RAG", version="1.0.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# This API has no authentication and is meant for local use only.
+ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)  # blocks DNS rebinding
+
+
+@app.middleware("http")
+async def block_cross_origin(request: Request, call_next):
+    """Reject browser requests sent by other websites (multipart posts need no CORS preflight)."""
+    origin = request.headers.get("origin")
+    if origin and urlparse(origin).netloc != request.headers.get("host"):
+        return JSONResponse({"detail": "Cross-origin request blocked."}, status_code=403)
+    return await call_next(request)
 
 
 class QueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     top_k: int = Field(3, ge=1, le=10)
     generate: bool = True  # set false to inspect retrieval only (used by the eval script)
+    mode: Literal["hybrid", "bm25", "dense"] = "hybrid"  # for comparing retrievers
 
     @field_validator("question")
     @classmethod
@@ -88,22 +104,23 @@ def ingest_files(files: List[UploadFile] = File(...)):
             if len(data) > MAX_UPLOAD_BYTES:
                 errors.append({"filename": name, "error": "File is larger than 20 MB."})
                 continue
-            dest = ingest.UPLOAD_DIR / name
-            dest.write_bytes(data)
-            try:
-                records = ingest.ingest_file(dest)
-            except Exception as e:
-                dest.unlink(missing_ok=True)
-                log.warning("Ingest failed for %s: %s", name, e)
-                errors.append({"filename": name, "error": "Could not read this file. Is it a valid PDF or text file?"})
-                continue
-            if not records:
-                dest.unlink(missing_ok=True)
-                errors.append({
-                    "filename": name,
-                    "error": "No text found. Scanned PDFs need OCR before they can be indexed.",
-                })
-                continue
+            # Parse a staged copy, so a bad re-upload never touches the existing file.
+            with tempfile.TemporaryDirectory(dir=ingest.UPLOAD_DIR) as tmp:
+                staged = Path(tmp) / name
+                staged.write_bytes(data)
+                try:
+                    records = ingest.ingest_file(staged)
+                except Exception as e:
+                    log.warning("Ingest failed for %s: %s", name, e)
+                    errors.append({"filename": name, "error": "Could not read this file. Is it a valid PDF or text file?"})
+                    continue
+                if not records:
+                    errors.append({
+                        "filename": name,
+                        "error": "No text found. Scanned PDFs need OCR before they can be indexed.",
+                    })
+                    continue
+                staged.replace(ingest.UPLOAD_DIR / name)
             ingest.save_chunks(records, name)
             results.append({"filename": name, "chunks": len(records)})
         info = retriever.rebuild() if results else {"chunks": len(retriever.chunks), "dense": retriever.dense_enabled}
@@ -128,7 +145,7 @@ def query(req: QueryRequest):
     if len(question) < 2:
         raise HTTPException(422, "Question is empty.")
     t0 = time.perf_counter()
-    chunks = retriever.search(question, top_k=req.top_k)
+    chunks = retriever.search(question, top_k=req.top_k, mode=req.mode)
     t1 = time.perf_counter()
     if req.generate:
         try:
